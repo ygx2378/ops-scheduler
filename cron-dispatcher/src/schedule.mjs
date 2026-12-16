@@ -9,9 +9,13 @@
 // Returns the workflow dispatches due at `date` (a Cron Trigger tick, UTC).
 export function plannedDispatches(date) {
   const minute = date.getUTCMinutes();
-  const dispatches = [{ workflow: "refresh-ai-app-store-prices.yml" }];
+  const dispatches = [];
+  const phase = date.getUTCHours() % 6;
+  if ((phase <= 2 && (minute === 0 || minute === 30)) || (phase === 3 && minute === 0)) {
+    dispatches.push({ workflow: "refresh-ai-app-store-prices.yml" });
+  }
 
-  if (minute === 0) {
+  if (minute === 15) {
     dispatches.push({ workflow: "refresh-popularity-snapshots.yml" });
   }
 

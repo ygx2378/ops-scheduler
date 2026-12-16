@@ -6,8 +6,8 @@ fires every 15 minutes and starts the workflows through `workflow_dispatch`:
 
 | UTC tick | Workflow |
 | --- | --- |
-| every 15 minutes | `refresh-ai-app-store-prices.yml` |
-| `:00` | `refresh-popularity-snapshots.yml` |
+| Five half-hourly batches from 00, 06, 12, 18, then two recovery slots | `refresh-ai-app-store-prices.yml` |
+| `:15` | `refresh-popularity-snapshots.yml` |
 | `:15`, `:45` | `publish-price-updates.yml` (`immediate`; Sunday `04:15` runs `cycle`) |
 | `:30` on even hours | `refresh-purchase-channel-offers.yml` (`all-sources`) |
 | `:00` at 01, 07, 13, 19 | `export-price-change-feed.yml` |

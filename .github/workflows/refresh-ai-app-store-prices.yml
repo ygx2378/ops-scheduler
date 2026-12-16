@@ -2,7 +2,7 @@ name: AI Apple App Store price monitor
 
 on:
   schedule:
-    # The cron dispatcher Worker starts this every 15 minutes; this sparse
+    # The dispatcher starts scheduled batches and catch-up checks; this sparse
     # GitHub cron is only a fallback if the Worker stops.
     - cron: "50 */3 * * *"
   workflow_dispatch:
@@ -18,8 +18,9 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
+      APPLE_ROTATION: "1"
       D1_DATABASE_NAME: ${{ secrets.CATALOG_D1_DATABASE }}
       R2_BUCKET_NAME: ${{ secrets.CATALOG_R2_BUCKET }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -46,36 +47,13 @@ jobs:
         # Exit 1 = daily read/write quota nearly used or D1 at its size budget; exit 2 is a size warning only.
         run: node scripts/check-d1-size.mjs --max-rows-written=95000 --max-rows-read=4500000 || [ $? -eq 2 ]
 
-      - name: Select rotating AI App and storefront shard
-        run: |
-          LAST_SUCCESS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/refresh-ai-app-store-prices.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].run_number // empty')
-          if [[ -n "$LAST_SUCCESS" ]]; then
-            SHARD=$(( (LAST_SUCCESS + 1) % 10 ))
-          else
-            SHARD=$(( GITHUB_RUN_NUMBER % 10 ))
-          fi
-          node scripts/select-apple-monitor-shard.mjs --lane ai --shard "$SHARD" | tee shard.env
-          cat shard.env >> "$GITHUB_ENV"
-
-      - name: Verify Apple price parser
-        run: npm run test:apple-price-parser
-
-      - name: Prepare Apple refresh tables
-        run: npm run apple:prices:init -- --remote
-
-      - name: Queue AI sentinel price refresh
-        run: npm run apple:prices:enqueue -- --remote --app-tier popular --tier-popular-limit 500 --recent-click-days 3 --app-limit 4 --storefront-limit 4 $APPLE_STOREFRONT_ARGS $APPLE_APP_STORE_ARGS --pages-only --force
-
-      - name: Reset stale running jobs
-        run: npm run apple:prices:reset-running -- --remote
-
-      - name: Refresh AI sentinel prices
+      - name: Check scheduled pages
+        id: pages
         env:
-          APPLE_REFRESH_BATCH: 16
           APPLE_REFRESH_DELAY_MIN_MS: 12000
           APPLE_REFRESH_DELAY_MAX_MS: 18000
-          APPLE_REFRESH_QUIET: "1"
-        run: npm run apple:prices:run -- --remote --source apple_app_store_page --app-tier popular --tier-popular-limit 500 --recent-click-days 3 --app-limit 4 --storefront-limit 4 $APPLE_STOREFRONT_ARGS $APPLE_APP_STORE_ARGS --selected-apps-only --allow-partial-failure --batch 16
+        run: node scripts/refresh-apple-prices.mjs rotate ai --remote
 
-      - name: Evaluate detected price events and queue regional fanout
+      - name: Evaluate confirmed changes
+        if: always() && steps.pages.outputs.scheduled == 'true'
         run: npm run apple:monitor:publish-state -- evaluate --remote --publish-mode immediate

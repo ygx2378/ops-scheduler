@@ -5,16 +5,11 @@ import { plannedDispatches } from "./schedule.mjs";
 
 const workflows = (iso) => plannedDispatches(new Date(iso)).map((item) => item.workflow);
 
-test("AI monitor runs on every 15-minute tick", () => {
-  for (const minute of ["00", "15", "30", "45"]) {
-    assert.ok(workflows(`2026-11-09T10:${minute}:00Z`).includes("refresh-ai-app-store-prices.yml"));
-  }
-});
-
-test("regional monitor runs hourly at :00", () => {
-  assert.ok(workflows("2026-11-09T10:00:00Z").includes("refresh-popularity-snapshots.yml"));
-  assert.ok(!workflows("2026-11-09T10:30:00Z").includes("refresh-popularity-snapshots.yml"));
-});
+test("five scheduled batches plus two recovery slots in each six-hour window", () => {
+  const slots = Array.from({length:24},(_,i)=>i).filter(i=>
+    plannedDispatches(new Date(Date.UTC(2026,10,9,0,i*15))).some(x=>x.workflow.startsWith("refresh-ai-")))
+  assert.deepEqual(slots,[0,2,4,6,8,10,12])
+})
 
 test("purchase offers refresh every two hours at :30", () => {
   assert.ok(workflows("2026-11-09T10:30:00Z").includes("refresh-purchase-channel-offers.yml"));
@@ -39,7 +34,7 @@ test("price-change feed exports every six hours at :00 from 01:00", () => {
   assert.ok(!workflows("2026-11-09T01:15:00Z").includes("export-price-change-feed.yml"));
 });
 
-test("a day dispatches 96 AI, 24 regional, 48 publish, 12 purchase-offer and 4 feed runs", () => {
+test("a day dispatches 28 AI, 24 regional, 48 publish, 12 purchase-offer and 4 feed runs", () => {
   const counts = {};
   for (let tick = 0; tick < 96; tick += 1) {
     for (const item of plannedDispatches(new Date(Date.UTC(2026, 10, 9, 0, tick * 15)))) {
@@ -47,7 +42,7 @@ test("a day dispatches 96 AI, 24 regional, 48 publish, 12 purchase-offer and 4 f
     }
   }
   assert.deepEqual(counts, {
-    "refresh-ai-app-store-prices.yml": 96,
+    "refresh-ai-app-store-prices.yml": 28,
     "refresh-popularity-snapshots.yml": 24,
     "publish-price-updates.yml": 48,
     "refresh-purchase-channel-offers.yml": 12,
