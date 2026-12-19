@@ -28,7 +28,7 @@ permissions:
 
 concurrency:
   group: price-static-publish
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   publish:
@@ -273,6 +273,18 @@ jobs:
         run: |
           npm run apple:monitor:publish-state -- complete --remote \
             --batch-id='${{ steps.claim_events.outputs.batch_id }}' --failed
+
+      - name: Record deployment-verified rollback releases
+        if: always() && (steps.asset_verify.outcome == 'success' || (steps.event_release.outcome == 'success' && steps.event_release.outputs.release_id != ''))
+        env:
+          BASE_RELEASE: ${{ steps.asset_verify.outcome == 'success' && steps.latest.outputs.release_id || '' }}
+          PATCH_RELEASE: ${{ steps.event_release.outcome == 'success' && steps.event_release.outputs.release_id || '' }}
+        run: |
+          set -euo pipefail
+          releases=()
+          if [[ -n "$BASE_RELEASE" ]]; then releases+=("$BASE_RELEASE"); fi
+          if [[ -n "$PATCH_RELEASE" ]]; then releases+=("$PATCH_RELEASE"); fi
+          node scripts/price-archive-retention.mjs record "${releases[@]}"
 
       - name: Trigger App Store offer and purchase page refresh
         if: always() && ((steps.compare.outputs.changed == 'true' && steps.asset_verify.outcome == 'success') || (steps.event_release.outputs.release_id != '' && steps.event_release.outcome == 'success'))
