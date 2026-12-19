@@ -296,3 +296,16 @@ jobs:
             --field refresh_mode=app-store-only \
             --field products=chatgpt,claude,gemini,grok
           echo "Queued /buy App Store offer refresh for all four AI products." >> "$GITHUB_STEP_SUMMARY"
+
+      # The dispatcher triggers price publishing even when GitHub's native cron
+      # is delayed. Serialize fallback cleanup in this same publisher run.
+      - name: Cover a missed daily price archive cleanup
+        if: success() && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          time_utc=$(date -u +%H%M)
+          if (( 10#$time_utc >= 415 && 10#$time_utc < 600 )); then
+            node scripts/price-archive-retention.mjs prune --apply
+          fi
